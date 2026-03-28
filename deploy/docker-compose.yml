@@ -1,0 +1,14 @@
+services:
+  mini-sandbox:
+    build:
+      context: ../..
+      dockerfile: mini-sandbox/deploy/Dockerfile
+    image: mini-sandbox:latest
+    container_name: mini-sandbox
+    working_dir: /app/mini-sandbox
+    environment:
+      PYTHONPATH: /app/mini-sandbox
+    volumes:
+      - ../workspace:/app/mini-sandbox/workspace
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: ["python", "-m", "api.mcp_server"]

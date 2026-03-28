@@ -1,0 +1,62 @@
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, List, Optional
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+@dataclass
+class SandboxConfig:
+    workspace_root: Path
+    runtime_backend: str = "local"
+    docker_image: str = "python:3.11-slim"
+    default_timeout_seconds: int = 30
+    max_timeout_seconds: int = 300
+    default_network_disabled: bool = False
+    max_file_size_bytes: int = 1_000_000
+    blocked_command_prefixes: List[str] = field(
+        default_factory=lambda: ["rm", "shutdown", "reboot", "mkfs"]
+    )
+
+
+@dataclass
+class TaskRequest:
+    command: List[str]
+    cwd: str = "."
+    env: Dict[str, str] = field(default_factory=dict)
+    timeout_seconds: int = 30
+    network_disabled: bool = False
+
+
+@dataclass
+class RuntimeResult:
+    exit_code: int
+    stdout: str
+    stderr: str
+    started_at: str
+    finished_at: str
+
+    def to_dict(self) -> Dict[str, object]:
+        return asdict(self)
+
+
+@dataclass
+class TaskRecord:
+    task_id: str
+    status: str
+    request: TaskRequest
+    runtime: str
+    created_at: str = field(default_factory=utc_now_iso)
+    updated_at: str = field(default_factory=utc_now_iso)
+    job_dir: Optional[str] = None
+    result: Optional[RuntimeResult] = None
+    error: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, object]:
+        data = asdict(self)
+        if self.result is not None:
+            data["result"] = self.result.to_dict()
+        return data

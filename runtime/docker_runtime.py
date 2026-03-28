@@ -1,0 +1,62 @@
+import os
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+from core.models import RuntimeResult, SandboxConfig, TaskRequest
+from core.policy import SandboxPolicy
+from runtime.base import Runtime
+
+
+class DockerRuntime(Runtime):
+    def __init__(self, config: SandboxConfig, policy: SandboxPolicy) -> None:
+        self.config = config
+        self.policy = policy
+
+    def run(self, request: TaskRequest, job_dir: Path) -> RuntimeResult:
+        working_dir = (self.config.workspace_root / request.cwd).resolve()
+        SandboxPolicy.validate_workspace_path(self.config.workspace_root, working_dir)
+        mount_root = str(self.config.workspace_root.resolve())
+        workdir_in_container = "/workspace/" + Path(request.cwd).as_posix().lstrip("./")
+        if workdir_in_container == "/workspace/":
+            workdir_in_container = "/workspace"
+
+        docker_cmd = [
+            "docker",
+            "run",
+            "--rm",
+            "--workdir",
+            workdir_in_container,
+            "--volume",
+            f"{mount_root}:/workspace",
+            "--user",
+            "1000:1000",
+        ]
+
+        if request.network_disabled:
+            docker_cmd.extend(["--network", "none"])
+
+        for key, value in request.env.items():
+            docker_cmd.extend(["--env", f"{key}={value}"])
+
+        docker_cmd.extend([self.config.docker_image, *request.command])
+
+        started_at = datetime.now(timezone.utc).isoformat()
+        completed = subprocess.run(
+            docker_cmd,
+            cwd=str(job_dir),
+            env=os.environ.copy(),
+            capture_output=True,
+            text=True,
+            timeout=request.timeout_seconds,
+            check=False,
+        )
+        finished_at = datetime.now(timezone.utc).isoformat()
+
+        return RuntimeResult(
+            exit_code=completed.returncode,
+            stdout=completed.stdout,
+            stderr=completed.stderr,
+            started_at=started_at,
+            finished_at=finished_at,
+        )
