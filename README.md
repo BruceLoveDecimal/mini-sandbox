@@ -33,6 +33,11 @@ mini-sandbox/
 │  ├─ base.py
 │  ├─ docker_runtime.py
 │  └─ local.py
+├─ tests/
+│  ├─ test_cdo.py
+│  ├─ test_filesystem.py
+│  ├─ test_policy.py
+│  └─ test_sandbox.py
 ├─ workspace/
 │  └─ jobs/
 ├─ deploy/
@@ -48,10 +53,18 @@ mini-sandbox/
 - Runtime abstraction with both local and Docker implementations
 - Minimal MCP endpoints:
   - `tools/list`
-  - `tools/call`
+  - `tools/call` — includes `task.list` for querying all historical task records
   - `resources/list`
   - `resources/read`
   - `ping`
+
+## Running Tests
+
+```bash
+python3 -m pytest tests/ -v
+```
+
+All tests use only the local runtime and the Python standard library — no Docker required.
 
 ## Quick Start
 
@@ -127,16 +140,21 @@ docker compose -f mini-sandbox/deploy/docker-compose.yml up --build
 - allocates per-task workspaces under `workspace/jobs/<task_id>`
 - validates requests through policy checks
 - dispatches to a selected runtime
-- records outputs and metadata in `task.json`
+- records outputs and metadata in `task.json` using atomic writes (temp file + `os.replace`)
+- enforces a configurable concurrent-task limit via a semaphore (`SandboxConfig.max_concurrent_tasks`, default 4)
+- provides `list_tasks()` to enumerate all historical task records
+- provides `cleanup_old_jobs(ttl_seconds)` to remove job directories older than the configured TTL
 
 ## Runtime Modes
 
 - `local`: useful for development and debugging
-- `docker`: useful for isolation and resource controls
+- `docker`: useful for isolation and resource controls. Applies per-container resource limits
+  configurable via `SandboxConfig`: `docker_memory_limit` (default `256m`), `docker_cpu_limit`
+  (default `1.0`), and `docker_pids_limit` (default `64`).
 
 The runtime is configured through `SandboxConfig.runtime_backend`.
 
-## File Safety Model
+## Security Model
 
 All filesystem operations are confined to:
 
@@ -145,6 +163,13 @@ mini-sandbox/workspace
 ```
 
 The filesystem layer normalizes the requested path and rejects traversal attempts such as `../`.
+
+`SandboxPolicy` enforces:
+
+- **Command blocklist** — rejects commands whose first token matches a blocked prefix (default: `rm`, `shutdown`, `reboot`, `mkfs`).
+- **Shell-wrapper bypass detection** — when the executable is a shell interpreter (`bash`, `sh`, `zsh`, etc.) with a `-c` flag, the sub-command string is also checked against the blocklist.
+- **Timeout limits** — enforces a per-request maximum (`SandboxConfig.max_timeout_seconds`, default 300 s).
+- **File size limits** — rejects writes larger than `SandboxConfig.max_file_size_bytes` (default 1 MB).
 
 ## Notes
 

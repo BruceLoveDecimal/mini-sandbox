@@ -31,6 +31,12 @@ class DockerRuntime(Runtime):
             f"{mount_root}:/workspace",
             "--user",
             "1000:1000",
+            "--memory",
+            self.config.docker_memory_limit,
+            "--cpus",
+            str(self.config.docker_cpu_limit),
+            "--pids-limit",
+            str(self.config.docker_pids_limit),
         ]
 
         if request.network_disabled:

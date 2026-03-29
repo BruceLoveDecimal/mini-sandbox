@@ -1,7 +1,12 @@
 import json
+import os
+import shutil
+import tempfile
+import threading
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict
+from typing import Dict, List, Optional
 
 from core.models import RuntimeResult, SandboxConfig, TaskRecord, TaskRequest, utc_now_iso
 from core.policy import SandboxPolicy
@@ -16,6 +21,7 @@ class CommandDispatchOrchestrator:
         self.jobs_root = self.config.workspace_root / "jobs"
         self.jobs_root.mkdir(parents=True, exist_ok=True)
         self._tasks: Dict[str, TaskRecord] = {}
+        self._semaphore = threading.Semaphore(config.max_concurrent_tasks)
 
     def submit(self, request: TaskRequest) -> TaskRecord:
         self.policy.validate_command(request)
@@ -33,6 +39,17 @@ class CommandDispatchOrchestrator:
         self._tasks[task_id] = record
         self._persist_task(record)
 
+        acquired = self._semaphore.acquire(timeout=request.timeout_seconds)
+        if not acquired:
+            record.status = "failed"
+            record.error = (
+                f"max concurrent tasks ({self.config.max_concurrent_tasks}) reached; "
+                "timed out waiting for a slot"
+            )
+            record.updated_at = utc_now_iso()
+            self._persist_task(record)
+            return record
+
         try:
             runtime_result = self.runtime.run(request=request, job_dir=job_dir)
             record.result = runtime_result
@@ -41,6 +58,7 @@ class CommandDispatchOrchestrator:
             record.status = "failed"
             record.error = str(exc)
         finally:
+            self._semaphore.release()
             record.updated_at = utc_now_iso()
             self._persist_task(record)
 
@@ -71,11 +89,48 @@ class CommandDispatchOrchestrator:
         self._tasks[task_id] = record
         return record
 
+    def list_tasks(self) -> List[TaskRecord]:
+        """Return all task records ordered by modification time (oldest first)."""
+        records: List[TaskRecord] = []
+        if not self.jobs_root.exists():
+            return records
+        dirs = sorted(
+            (d for d in self.jobs_root.iterdir() if d.is_dir()),
+            key=lambda d: d.stat().st_mtime,
+        )
+        for job_dir in dirs:
+            try:
+                records.append(self.get_task(job_dir.name))
+            except Exception:  # noqa: BLE001
+                pass
+        return records
+
+    def cleanup_old_jobs(self, ttl_seconds: Optional[int] = None) -> int:
+        """Delete job directories older than ttl_seconds. Returns the number removed."""
+        ttl = ttl_seconds if ttl_seconds is not None else self.config.job_ttl_seconds
+        cutoff = datetime.now(timezone.utc).timestamp() - ttl
+        removed = 0
+        for job_dir in list(self.jobs_root.iterdir()):
+            if job_dir.is_dir() and job_dir.stat().st_mtime < cutoff:
+                shutil.rmtree(job_dir, ignore_errors=True)
+                self._tasks.pop(job_dir.name, None)
+                removed += 1
+        return removed
+
     def _persist_task(self, record: TaskRecord) -> None:
+        """Atomically write task metadata to task.json using a temp-file + os.replace."""
         if not record.job_dir:
             return
-        path = Path(record.job_dir) / "task.json"
-        path.write_text(
-            json.dumps(record.to_dict(), ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        target = Path(record.job_dir) / "task.json"
+        content = json.dumps(record.to_dict(), ensure_ascii=False, indent=2)
+        tmp_fd, tmp_path = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
+        try:
+            with os.fdopen(tmp_fd, "w", encoding="utf-8") as fh:
+                fh.write(content)
+            os.replace(tmp_path, target)
+        except Exception:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise

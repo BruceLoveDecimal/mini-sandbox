@@ -1,10 +1,15 @@
 from pathlib import Path
+from typing import List
 
 from core.models import SandboxConfig, TaskRequest
 
 
 class PolicyError(ValueError):
     """Raised when a policy rule is violated."""
+
+
+# Shell interpreters that accept -c <sub-command>; used to detect bypass attempts.
+_SHELL_INTERPRETERS = frozenset(["bash", "sh", "zsh", "dash", "ksh", "fish", "tcsh"])
 
 
 class SandboxPolicy:
@@ -26,7 +31,27 @@ class SandboxPolicy:
         first = request.command[0].strip().lower()
         if first in self.config.blocked_command_prefixes:
             raise PolicyError(f"command prefix blocked by policy: {first}")
+
+        # Detect shell-wrapper bypass: e.g. ["bash", "-c", "rm -rf /"]
+        if first in _SHELL_INTERPRETERS:
+            self._validate_shell_subcommand(request.command)
+
         self.validate_timeout(request.timeout_seconds)
+
+    def _validate_shell_subcommand(self, command: List[str]) -> None:
+        """Check the sub-command string passed via -c for blocked prefixes."""
+        try:
+            c_index = command.index("-c")
+        except ValueError:
+            return
+        if c_index + 1 >= len(command):
+            return
+        sub_cmd_str = command[c_index + 1].strip()
+        if not sub_cmd_str:
+            return
+        sub_first = sub_cmd_str.split()[0].lower()
+        if sub_first in self.config.blocked_command_prefixes:
+            raise PolicyError(f"sub-command prefix blocked by policy: {sub_first}")
 
     def validate_file_size(self, content: str) -> None:
         size = len(content.encode("utf-8"))
