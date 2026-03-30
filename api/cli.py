@@ -13,6 +13,7 @@ def build_sandbox(args: argparse.Namespace) -> Sandbox:
         workspace_root=workspace_root,
         runtime_backend=args.runtime,
         docker_image=args.docker_image,
+        android_device_serial=getattr(args, "android_serial", "") or "",
     )
     return Sandbox(config)
 
@@ -21,10 +22,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="mini-sandbox CLI")
     parser.add_argument(
         "--runtime",
-        choices=["local", "docker", "gvisor", "firecracker"],
+        choices=["local", "docker", "gvisor", "firecracker", "android"],
         default="local",
     )
     parser.add_argument("--docker-image", default="python:3.11-slim")
+    parser.add_argument(
+        "--android-serial",
+        default="",
+        help="ADB device serial (e.g. emulator-5554). Leave empty to use the default/only device.",
+    )
 
     subparsers = parser.add_subparsers(dest="command", required=True)
 

@@ -28,6 +28,10 @@ class SandboxConfig:
     gvisor_runtime_flag: str = "runsc"
     # Firecracker/Kata runtime flag passed to --runtime (requires kata-fc on host)
     firecracker_runtime_flag: str = "kata-fc"
+    # Android device serial passed to adb -s (empty = default/only connected device)
+    android_device_serial: str = ""
+    # Path to the ADB binary (must be on PATH or provide absolute path)
+    android_adb_path: str = "adb"
     # Concurrency and cleanup
     max_concurrent_tasks: int = 4
     job_ttl_seconds: int = 3600

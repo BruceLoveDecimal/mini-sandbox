@@ -6,6 +6,7 @@ from core.models import SandboxConfig, TaskRequest
 from core.policy import SandboxPolicy
 from core.protocol import ActionRequest, CapabilityManifest, PermissionGrant, PermissionRequest
 from fs.filesystem import SandboxFileSystem
+from runtime.android_runtime import AndroidRuntime
 from runtime.docker_runtime import DockerRuntime
 from runtime.firecracker_runtime import FirecrackerRuntime
 from runtime.gvisor_runtime import GvisorRuntime
@@ -29,6 +30,8 @@ class Sandbox:
             return GvisorRuntime(self.config, self.policy)
         if backend == "firecracker":
             return FirecrackerRuntime(self.config, self.policy)
+        if backend == "android":
+            return AndroidRuntime(self.config, self.policy)
         return LocalRuntime(self.config, self.policy)
 
     def list_dir(self, path: str = ".") -> Dict[str, Any]:
