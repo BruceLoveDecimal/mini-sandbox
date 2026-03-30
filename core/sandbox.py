@@ -6,6 +6,8 @@ from core.models import SandboxConfig, TaskRequest
 from core.policy import SandboxPolicy
 from fs.filesystem import SandboxFileSystem
 from runtime.docker_runtime import DockerRuntime
+from runtime.firecracker_runtime import FirecrackerRuntime
+from runtime.gvisor_runtime import GvisorRuntime
 from runtime.local import LocalRuntime
 
 
@@ -19,8 +21,13 @@ class Sandbox:
         self.cdo = CommandDispatchOrchestrator(config, self.runtime, self.policy)
 
     def _build_runtime(self):
-        if self.config.runtime_backend == "docker":
+        backend = self.config.runtime_backend
+        if backend == "docker":
             return DockerRuntime(self.config, self.policy)
+        if backend == "gvisor":
+            return GvisorRuntime(self.config, self.policy)
+        if backend == "firecracker":
+            return FirecrackerRuntime(self.config, self.policy)
         return LocalRuntime(self.config, self.policy)
 
     def list_dir(self, path: str = ".") -> Dict[str, Any]:

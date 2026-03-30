@@ -7,6 +7,20 @@
 - `CDO`: Command Dispatch Orchestrator for task lifecycle and audit
 - `MCP`: a lightweight JSON-RPC server over stdio for tool/resource access
 
+## Milestones
+
+| # | Milestone | Status |
+|---|-----------|--------|
+| M1 | **Core sandbox framework** — CDO task lifecycle, SandboxPolicy, SandboxFileSystem, Sandbox facade | ✅ Done |
+| M2 | **Multi-runtime backends** — Local, Docker, gVisor (`runsc`), Firecracker (`kata-fc`) | ✅ Done |
+| M3 | **Security hardening** — shell-wrapper bypass detection, Docker resource limits, atomic `task.json` writes, MCP graceful shutdown | ✅ Done |
+| M4 | **Reliability & ops** — concurrent-task semaphore, workspace TTL cleanup, `task.list` API | ✅ Done |
+| M5 | **Interface layer** — CLI (`fs`, `run`, `task-status`, `--runtime`), MCP Server (JSON-RPC 2.0) | ✅ Done |
+| M6 | **Test coverage** — 82 unit/integration tests across all layers; new runtimes mocked, no hardware required | ✅ Done |
+| M7 | Streaming output (real-time stdout during task execution) | Planned |
+| M8 | Docker container pool (reuse containers to reduce startup latency) | Planned |
+| M9 | Direct Firecracker REST API (bypass Docker, pure microVM control) | Planned |
+
 ## Architecture
 
 ```text
@@ -31,11 +45,15 @@ mini-sandbox/
 │  └─ filesystem.py
 ├─ runtime/
 │  ├─ base.py
+│  ├─ local.py
 │  ├─ docker_runtime.py
-│  └─ local.py
+│  ├─ gvisor_runtime.py
+│  └─ firecracker_runtime.py
 ├─ tests/
 │  ├─ test_cdo.py
 │  ├─ test_filesystem.py
+│  ├─ test_firecracker_runtime.py
+│  ├─ test_gvisor_runtime.py
 │  ├─ test_policy.py
 │  └─ test_sandbox.py
 ├─ workspace/
@@ -147,12 +165,19 @@ docker compose -f mini-sandbox/deploy/docker-compose.yml up --build
 
 ## Runtime Modes
 
-- `local`: useful for development and debugging
-- `docker`: useful for isolation and resource controls. Applies per-container resource limits
-  configurable via `SandboxConfig`: `docker_memory_limit` (default `256m`), `docker_cpu_limit`
-  (default `1.0`), and `docker_pids_limit` (default `64`).
+| Backend | Flag | Isolation | Prerequisite |
+|---------|------|-----------|--------------|
+| `local` | — | None (host process) | — |
+| `docker` | — | Linux namespaces + cgroups | Docker daemon |
+| `gvisor` | `--runtime runsc` | User-space kernel (syscall interception) | [gVisor](https://gvisor.dev/docs/user_guide/install/) installed & registered |
+| `firecracker` | `--runtime kata-fc` | Hardware microVM (separate guest kernel) | [Kata Containers](https://katacontainers.io/) with Firecracker VMM |
 
-The runtime is configured through `SandboxConfig.runtime_backend`.
+Isolation strength: `local` < `docker` < `gvisor` < `firecracker`
+
+Docker-based runtimes share the same resource limits, configurable via `SandboxConfig`:
+`docker_memory_limit` (default `256m`), `docker_cpu_limit` (default `1.0`), `docker_pids_limit` (default `64`).
+
+The runtime is selected via `SandboxConfig.runtime_backend` or the CLI `--runtime` flag.
 
 ## Security Model
 
