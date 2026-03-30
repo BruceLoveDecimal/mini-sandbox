@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional
 from core.cdo import CommandDispatchOrchestrator
 from core.models import SandboxConfig, TaskRequest
 from core.policy import SandboxPolicy
+from core.protocol import ActionRequest, CapabilityManifest, PermissionGrant, PermissionRequest
 from fs.filesystem import SandboxFileSystem
 from runtime.docker_runtime import DockerRuntime
 from runtime.firecracker_runtime import FirecrackerRuntime
@@ -68,6 +69,45 @@ class Sandbox:
     def list_tasks(self) -> List[Dict[str, Any]]:
         return [r.to_dict() for r in self.cdo.list_tasks()]
 
+    # ------------------------------------------------------------------
+    # Protocol-level interface
+    # ------------------------------------------------------------------
+
+    def discover_capabilities(self) -> Dict[str, Any]:
+        """Return the capability manifest for the currently configured runtime."""
+        return self.runtime.capabilities().to_dict()
+
+    def negotiate_permission(
+        self, capability_id: str, params: Dict[str, Any], reason: str = ""
+    ) -> Dict[str, Any]:
+        """
+        Ask whether a capability action is permitted before executing it.
+        Returns a PermissionGrant dict with 'granted', 'capability_id', 'reason'.
+        """
+        perm_req = PermissionRequest(
+            capability_id=capability_id, params=params, reason=reason
+        )
+        grant: PermissionGrant = self.cdo.negotiate_permission(perm_req)
+        return grant.to_dict()
+
+    def execute_action(
+        self,
+        capability_id: str,
+        params: Dict[str, Any],
+        timeout_seconds: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """
+        Execute a capability-addressed action via the protocol layer.
+        Runs permission negotiation before dispatch.
+        """
+        action_req = ActionRequest(
+            capability_id=capability_id,
+            params=params,
+            timeout_seconds=timeout_seconds or self.config.default_timeout_seconds,
+        )
+        record = self.cdo.execute_action(action_req)
+        return record.to_dict()
+
     def cleanup_jobs(self, ttl_seconds: Optional[int] = None) -> Dict[str, Any]:
         removed = self.cdo.cleanup_old_jobs(ttl_seconds)
         return {"removed": removed}
@@ -131,6 +171,37 @@ class Sandbox:
                 "description": "List all task records ordered by creation time",
                 "inputSchema": {"type": "object", "properties": {}},
             },
+            {
+                "name": "sandbox.capabilities",
+                "description": "Return the capability manifest for the current runtime",
+                "inputSchema": {"type": "object", "properties": {}},
+            },
+            {
+                "name": "sandbox.negotiate",
+                "description": "Check whether a capability action is permitted before executing",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "capability_id": {"type": "string"},
+                        "params": {"type": "object"},
+                        "reason": {"type": "string"},
+                    },
+                    "required": ["capability_id"],
+                },
+            },
+            {
+                "name": "sandbox.execute",
+                "description": "Execute a capability-addressed action via the protocol layer",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "capability_id": {"type": "string"},
+                        "params": {"type": "object"},
+                        "timeout_seconds": {"type": "integer"},
+                    },
+                    "required": ["capability_id", "params"],
+                },
+            },
         ]
 
     def call_tool(self, name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
@@ -153,6 +224,20 @@ class Sandbox:
             return self.get_task_status(arguments["task_id"])
         if name == "task.list":
             return {"tasks": self.list_tasks()}
+        if name == "sandbox.capabilities":
+            return self.discover_capabilities()
+        if name == "sandbox.negotiate":
+            return self.negotiate_permission(
+                capability_id=arguments["capability_id"],
+                params=arguments.get("params", {}),
+                reason=arguments.get("reason", ""),
+            )
+        if name == "sandbox.execute":
+            return self.execute_action(
+                capability_id=arguments["capability_id"],
+                params=arguments["params"],
+                timeout_seconds=arguments.get("timeout_seconds"),
+            )
         raise ValueError(f"unknown tool: {name}")
 
     def list_resources(self) -> List[Dict[str, str]]:

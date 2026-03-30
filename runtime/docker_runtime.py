@@ -2,17 +2,63 @@ import os
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List
+from typing import List, TYPE_CHECKING
 
 from core.models import RuntimeResult, SandboxConfig, TaskRequest
 from core.policy import SandboxPolicy
 from runtime.base import Runtime
+
+if TYPE_CHECKING:
+    from core.protocol import CapabilityManifest
+
+
+def _sandbox_id(config: SandboxConfig, prefix: str = "docker") -> str:
+    return f"{prefix}-{abs(hash(str(config.workspace_root))) % 0xFFFF:04x}"
 
 
 class DockerRuntime(Runtime):
     def __init__(self, config: SandboxConfig, policy: SandboxPolicy) -> None:
         self.config = config
         self.policy = policy
+
+    def capabilities(self) -> "CapabilityManifest":
+        from core.protocol import Capability, CapabilityManifest, REVERSIBILITY_LOCAL
+
+        _exec_shell_schema = {
+            "type": "object",
+            "properties": {
+                "command": {"type": "array", "items": {"type": "string"}},
+                "cwd": {"type": "string"},
+                "env": {"type": "object", "additionalProperties": {"type": "string"}},
+                "network_disabled": {"type": "boolean"},
+            },
+            "required": ["command"],
+        }
+        return CapabilityManifest(
+            sandbox_id=_sandbox_id(self.config),
+            platform="linux",
+            isolation="docker",
+            capabilities=[
+                Capability(
+                    id="exec.shell",
+                    description=(
+                        "Run commands inside a Docker container with configurable "
+                        "memory, CPU, and PID limits."
+                    ),
+                    reversibility=REVERSIBILITY_LOCAL,
+                    params_schema=_exec_shell_schema,
+                ),
+                Capability(
+                    id="exec.container",
+                    description=(
+                        "Docker-specific execution: exposes container resource limits "
+                        "(memory, cpus, pids-limit) defined in SandboxConfig."
+                    ),
+                    reversibility=REVERSIBILITY_LOCAL,
+                    params_schema=_exec_shell_schema,
+                ),
+            ],
+        )
 
     def run(self, request: TaskRequest, job_dir: Path) -> RuntimeResult:
         working_dir = (self.config.workspace_root / request.cwd).resolve()
