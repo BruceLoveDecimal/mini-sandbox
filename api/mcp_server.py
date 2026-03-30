@@ -29,6 +29,12 @@ class MCPServer:
                 result = {"resources": self.sandbox.list_resources()}
             elif method == "resources/read":
                 result = self._handle_resource_read(params)
+            elif method == "sandbox/capabilities":
+                result = self.sandbox.discover_capabilities()
+            elif method == "sandbox/negotiate":
+                result = self._handle_negotiate(params)
+            elif method == "sandbox/execute":
+                result = self._handle_execute(params)
             elif method == "initialize":
                 result = {
                     "serverInfo": {"name": "mini-sandbox-mcp", "version": "0.1.0"},
@@ -53,6 +59,20 @@ class MCPServer:
     def _handle_resource_read(self, params: Dict[str, Any]) -> Dict[str, Any]:
         uri = params.get("uri")
         return self.sandbox.read_resource(uri)
+
+    def _handle_negotiate(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        return self.sandbox.negotiate_permission(
+            capability_id=params.get("capability_id", ""),
+            params=params.get("params", {}),
+            reason=params.get("reason", ""),
+        )
+
+    def _handle_execute(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        return self.sandbox.execute_action(
+            capability_id=params.get("capability_id", ""),
+            params=params.get("params", {}),
+            timeout_seconds=params.get("timeout_seconds"),
+        )
 
     @staticmethod
     def _error_response(request_id: Any, code: int, message: str) -> Dict[str, Any]:
