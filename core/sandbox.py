@@ -6,6 +6,8 @@ from core.models import SandboxConfig, TaskRequest
 from core.policy import SandboxPolicy
 from fs.filesystem import SandboxFileSystem
 from runtime.docker_runtime import DockerRuntime
+from runtime.firecracker_runtime import FirecrackerRuntime
+from runtime.gvisor_runtime import GvisorRuntime
 from runtime.local import LocalRuntime
 
 
@@ -19,8 +21,13 @@ class Sandbox:
         self.cdo = CommandDispatchOrchestrator(config, self.runtime, self.policy)
 
     def _build_runtime(self):
-        if self.config.runtime_backend == "docker":
+        backend = self.config.runtime_backend
+        if backend == "docker":
             return DockerRuntime(self.config, self.policy)
+        if backend == "gvisor":
+            return GvisorRuntime(self.config, self.policy)
+        if backend == "firecracker":
+            return FirecrackerRuntime(self.config, self.policy)
         return LocalRuntime(self.config, self.policy)
 
     def list_dir(self, path: str = ".") -> Dict[str, Any]:
@@ -57,6 +64,13 @@ class Sandbox:
 
     def get_task_status(self, task_id: str) -> Dict[str, Any]:
         return self.cdo.get_task(task_id).to_dict()
+
+    def list_tasks(self) -> List[Dict[str, Any]]:
+        return [r.to_dict() for r in self.cdo.list_tasks()]
+
+    def cleanup_jobs(self, ttl_seconds: Optional[int] = None) -> Dict[str, Any]:
+        removed = self.cdo.cleanup_old_jobs(ttl_seconds)
+        return {"removed": removed}
 
     def describe_tools(self) -> List[Dict[str, Any]]:
         return [
@@ -112,6 +126,11 @@ class Sandbox:
                     "required": ["task_id"],
                 },
             },
+            {
+                "name": "task.list",
+                "description": "List all task records ordered by creation time",
+                "inputSchema": {"type": "object", "properties": {}},
+            },
         ]
 
     def call_tool(self, name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
@@ -132,6 +151,8 @@ class Sandbox:
             )
         if name == "task.status":
             return self.get_task_status(arguments["task_id"])
+        if name == "task.list":
+            return {"tasks": self.list_tasks()}
         raise ValueError(f"unknown tool: {name}")
 
     def list_resources(self) -> List[Dict[str, str]]:

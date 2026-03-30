@@ -65,18 +65,25 @@ class MCPServer:
 
 def main() -> None:
     server = MCPServer()
-    for raw_line in sys.stdin:
-        line = raw_line.strip()
-        if not line:
-            continue
-        try:
-            request = json.loads(line)
-        except json.JSONDecodeError as exc:
-            response = server._error_response(None, -32700, f"Parse error: {exc}")
-        else:
-            response = server.handle_request(request)
-        sys.stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
-        sys.stdout.flush()
+    try:
+        for raw_line in sys.stdin:
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                request = json.loads(line)
+            except json.JSONDecodeError as exc:
+                response = server._error_response(None, -32700, f"Parse error: {exc}")
+            else:
+                response = server.handle_request(request)
+            try:
+                sys.stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
+                sys.stdout.flush()
+            except OSError:
+                # Client closed the pipe; exit cleanly.
+                break
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":

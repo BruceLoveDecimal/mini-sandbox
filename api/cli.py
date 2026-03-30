@@ -19,7 +19,11 @@ def build_sandbox(args: argparse.Namespace) -> Sandbox:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="mini-sandbox CLI")
-    parser.add_argument("--runtime", choices=["local", "docker"], default="local")
+    parser.add_argument(
+        "--runtime",
+        choices=["local", "docker", "gvisor", "firecracker"],
+        default="local",
+    )
     parser.add_argument("--docker-image", default="python:3.11-slim")
 
     subparsers = parser.add_subparsers(dest="command", required=True)

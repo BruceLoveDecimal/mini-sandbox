@@ -20,6 +20,17 @@ class SandboxConfig:
     blocked_command_prefixes: List[str] = field(
         default_factory=lambda: ["rm", "shutdown", "reboot", "mkfs"]
     )
+    # Docker resource limits
+    docker_memory_limit: str = "256m"
+    docker_cpu_limit: float = 1.0
+    docker_pids_limit: int = 64
+    # gVisor runtime flag passed to --runtime (requires runsc installed on host)
+    gvisor_runtime_flag: str = "runsc"
+    # Firecracker/Kata runtime flag passed to --runtime (requires kata-fc on host)
+    firecracker_runtime_flag: str = "kata-fc"
+    # Concurrency and cleanup
+    max_concurrent_tasks: int = 4
+    job_ttl_seconds: int = 3600
 
 
 @dataclass
